@@ -1,0 +1,33 @@
+#!/bin/bash
+#PBS -q cpu
+#PBS -l select=1:ncpus=8:mpiprocs=2:ompthreads=4
+#PBS -l walltime=00:05:00
+#PBS -N pi_hybrid
+
+# The job starts in your home: move to the folder where you ran qsub
+cd $PBS_O_WORKDIR
+
+# Everything this script prints goes to this file, errors included
+exec &> pi_hybrid.$PBS_JOBID.out
+
+# mpiprocs=2: PBS writes one line for each MPI process in $PBS_NODEFILE.
+# ompthreads=4: PBS sets OMP_NUM_THREADS=4.
+NPROCS=$(wc -l < $PBS_NODEFILE)
+echo "CPUs: $NCPUS, MPI processes: $NPROCS, threads for each process: $OMP_NUM_THREADS"
+
+# The compiler and Open MPI
+source /software/spack/share/spack/setup-env.sh
+spack load gcc@15.2.0
+spack load openmpi@5.0.8
+
+# Each job has its own executable: two jobs in this folder may run at the same time
+mpic++ -Wall -std=c++20 -O3 -fopenmp solution.cpp -o solution.$PBS_JOBID
+
+# Each process gets OMP_NUM_THREADS CPUs, one for each of its threads
+mpirun -n $NPROCS --map-by slot:PE=$OMP_NUM_THREADS --report-bindings ./solution.$PBS_JOBID
+# No binding: the operating system places the threads on the CPUs of the node
+mpirun -n $NPROCS --bind-to none --report-bindings ./solution.$PBS_JOBID
+# The same, with the binding chosen by Open MPI
+mpirun -n $NPROCS --report-bindings ./solution.$PBS_JOBID
+
+rm solution.$PBS_JOBID
